@@ -7,21 +7,29 @@ export default function ProductAdmin() {
     const [showModal, setShowModal] = useState(false);
     const [selectedFile, setSelectedFile] = useState(null);
     const [previewUrl, setPreviewUrl] = useState('');
+    
+    // Khởi tạo State: Đồng bộ tenSanPham và kho để khớp với Java và Dashboard
     const [currentProduct, setCurrentProduct] = useState({
-        name: '', brand: '', category: '', price: '', quantity: '',
+        tenSanPham: '', brand: '', category: '', price: '', kho: '',
         cpu: '', ram: '', storage: '', image: '', description: ''
     });
 
-    const loadAll = () => getAllProducts().then(res => setProducts(res.products || []));
+    // Tải dữ liệu: Mở gói 'content' từ Pageable của Spring Boot
+    const loadAll = () => getAllProducts().then(res => {
+        const data = res.content || res.products || res || [];
+        setProducts(data);
+    });
+
     useEffect(() => { loadAll(); }, []);
 
     const openModal = (product = null) => {
         if (product) {
             setCurrentProduct(product);
+            // Đường dẫn ảnh động theo cấu trúc thư mục của bạn
             setPreviewUrl(product.image ? `http://localhost:8080/img/${product.image}` : '');
         } else {
             setCurrentProduct({ 
-                name: '', brand: '', category: 'Laptop', price: '', quantity: '', 
+                tenSanPham: '', brand: '', category: 'Laptop', price: '', kho: '', 
                 cpu: '', ram: '', storage: '', image: '', description: '' 
             });
             setPreviewUrl('');
@@ -39,35 +47,28 @@ export default function ProductAdmin() {
     };
 
     const handleSave = async (e) => {
-    e.preventDefault();
-    const formData = new FormData();
-    
-    // 1. Gửi file (Nếu có chọn file mới)
-    if (selectedFile) {
-        formData.append('file', selectedFile);
-    }
-
-    // 2. Gửi thông tin máy (Chuyển thành String thay vì Blob)
-    formData.append('product', JSON.stringify(currentProduct));
-
-    try {
-        // QUAN TRỌNG: Không thêm { headers: ... } vào đây. 
-        // Để Axios tự lo phần Multipart ranh giới (boundary).
-        if (currentProduct.id) {
-            await api.put(`/products/${currentProduct.id}`, formData);
-        } else {
-            await api.post(`/products`, formData);
-        }
+        e.preventDefault();
+        const formData = new FormData();
         
-        alert("Lưu thành công!");
-        setShowModal(false);
-        loadAll();
-    } catch (err) {
-        // Log lỗi chi tiết ra console để kiểm tra nếu vẫn hỏng
-        console.error("Chi tiết lỗi:", err.response?.data);
-        alert("Lỗi!");
-    }
-};
+        if (selectedFile) {
+            formData.append('file', selectedFile);
+        }
+        formData.append('product', JSON.stringify(currentProduct));
+
+        try {
+            if (currentProduct.id) {
+                await api.put(`/products/${currentProduct.id}`, formData);
+            } else {
+                await api.post(`/products`, formData);
+            }
+            alert("Lưu dữ liệu thành công!");
+            setShowModal(false);
+            loadAll();
+        } catch (err) {
+            console.error("Chi tiết lỗi:", err.response?.data);
+            alert("Lỗi hệ thống!");
+        }
+    };
 
     const handleDelete = async (id) => {
         if (window.confirm("Bạn chắc chắn muốn xóa máy này chứ?")) {
@@ -107,11 +108,11 @@ export default function ProductAdmin() {
                                                 <Laptop size={18} className="text-blue-400"/>
                                             )}
                                         </div>
-                                        {p.name}
+                                        {p.tenSanPham}
                                     </div>
                                 </td>
                                 <td className="p-6 font-black text-blue-600 text-center">{p.price?.toLocaleString()} đ</td>
-                                <td className="p-6 font-bold text-center">{p.quantity}</td>
+                                <td className="p-6 font-bold text-center text-lg">{p.kho}</td>
                                 <td className="p-6">
                                     <div className="flex justify-center gap-2">
                                         <button onClick={() => openModal(p)} className="p-3 text-amber-500 hover:bg-amber-50 rounded-xl"><Edit size={18}/></button>
@@ -135,10 +136,14 @@ export default function ProductAdmin() {
                         <form onSubmit={handleSave} className="grid grid-cols-2 gap-6">
                             <div className="col-span-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block italic">Tên Laptop</label>
-                                <input value={currentProduct.name} onChange={e => setCurrentProduct({...currentProduct, name: e.target.value})} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold transition-all" required />
+                                <input 
+                                    value={currentProduct.tenSanPham} 
+                                    onChange={e => setCurrentProduct({...currentProduct, tenSanPham: e.target.value})} 
+                                    className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold transition-all" 
+                                    required 
+                                />
                             </div>
 
-                            {/* BỔ SUNG: Hãng và Danh mục */}
                             <div>
                                 <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block italic">Hãng sản xuất</label>
                                 <select 
@@ -162,41 +167,46 @@ export default function ProductAdmin() {
 
                             <div>
                                 <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block italic">Giá bán</label>
-                                <input type="number" value={currentProduct.price} onChange={e => setCurrentProduct({...currentProduct, price: e.target.value})} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold text-blue-600" required />
+                                <input 
+                                    type="number" 
+                                    min="0" // Khóa nút mũi tên không cho xuống âm
+                                    value={currentProduct.price} 
+                                    onChange={e => {
+                                        const val = parseFloat(e.target.value);
+                                        setCurrentProduct({...currentProduct, price: val < 0 ? 0 : val}); // Khóa gõ phím số âm
+                                    }} 
+                                    className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold text-blue-600" 
+                                    required 
+                                />
                             </div>
 
                             <div>
                                 <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block italic">Số lượng tồn kho</label>
-                                <input type="number" value={currentProduct.quantity} onChange={e => setCurrentProduct({...currentProduct, quantity: e.target.value})} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" required />
+                                <input 
+                                    type="number" 
+                                    min="0" // Khóa nút mũi tên không cho xuống âm
+                                    value={currentProduct.kho} 
+                                    onChange={e => {
+                                        const val = parseInt(e.target.value);
+                                        setCurrentProduct({...currentProduct, kho: val < 0 ? 0 : val}); // Khóa gõ phím số âm
+                                    }} 
+                                    className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" 
+                                    required 
+                                />
                             </div>
 
                             <div className="col-span-2 border-t pt-4 mt-2">
                                 <p className="text-[10px] font-black uppercase text-blue-600 mb-4 italic tracking-widest">Cấu hình kỹ thuật</p>
                                 <div className="grid grid-cols-3 gap-4">
-                                    <div>
-                                        <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block">CPU</label>
-                                        <input value={currentProduct.cpu} onChange={e => setCurrentProduct({...currentProduct, cpu: e.target.value})} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" />
-                                    </div>
-                                    <div>
-                                        <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block">RAM</label>
-                                        <input value={currentProduct.ram} onChange={e => setCurrentProduct({...currentProduct, ram: e.target.value})} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" />
-                                    </div>
-                                    <div>
-                                        <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block">SSD</label>
-                                        <input value={currentProduct.storage} onChange={e => setCurrentProduct({...currentProduct, storage: e.target.value})} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" />
-                                    </div>
+                                    <input placeholder="CPU" value={currentProduct.cpu} onChange={e => setCurrentProduct({...currentProduct, cpu: e.target.value})} className="p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" />
+                                    <input placeholder="RAM" value={currentProduct.ram} onChange={e => setCurrentProduct({...currentProduct, ram: e.target.value})} className="p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" />
+                                    <input placeholder="SSD" value={currentProduct.storage} onChange={e => setCurrentProduct({...currentProduct, storage: e.target.value})} className="p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold" />
                                 </div>
                             </div>
 
-                            {/* BỔ SUNG: Mô tả sản phẩm */}
                             <div className="col-span-2">
                                 <label className="text-[10px] font-black uppercase text-slate-400 mb-2 block italic">Mô tả sản phẩm</label>
-                                <textarea 
-                                    value={currentProduct.description} 
-                                    onChange={e => setCurrentProduct({...currentProduct, description: e.target.value})} 
-                                    className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold h-32" 
-                                    placeholder="Nhập thông tin chi tiết về máy..."
-                                />
+                                <textarea value={currentProduct.description} onChange={e => setCurrentProduct({...currentProduct, description: e.target.value})} className="w-full p-4 bg-slate-50 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-500 font-bold h-32" />
                             </div>
 
                             <div className="col-span-2 border-2 border-dashed border-slate-200 rounded-[32px] p-8 hover:bg-slate-50 transition-all group">
@@ -208,32 +218,17 @@ export default function ProductAdmin() {
                                         ) : (
                                             <ImageIcon className="text-slate-200" size={40} />
                                         )}
-                                        <input 
-                                            type="file" 
-                                            accept="image/*"
-                                            onChange={handleFileChange}
-                                            className="absolute inset-0 opacity-0 cursor-pointer z-10" 
-                                        />
+                                        <input type="file" accept="image/*" onChange={handleFileChange} className="absolute inset-0 opacity-0 cursor-pointer z-10" />
                                     </div>
                                     <div className="flex flex-col gap-2">
-                                        <p className="font-black text-slate-700 flex items-center gap-2 uppercase italic">
-                                            <Upload size={16} className="text-blue-600" /> 
-                                            {selectedFile ? selectedFile.name : "Chưa chọn file nào"}
-                                        </p>
-                                        <p className="text-xs text-slate-400 font-bold">Vui lòng chọn ảnh định dạng .jpg, .png hoặc .webp</p>
-                                        <button 
-                                            type="button"
-                                            className="text-xs font-black text-blue-600 uppercase hover:underline text-left mt-2"
-                                            onClick={() => document.querySelector('input[type="file"]').click()}
-                                        >
-                                            Thay đổi hình ảnh
-                                        </button>
+                                        <p className="font-black text-slate-700 text-xs italic">{selectedFile ? selectedFile.name : "Chưa chọn file"}</p>
+                                        <button type="button" className="text-xs font-black text-blue-600 uppercase hover:underline text-left mt-2" onClick={() => document.querySelector('input[type="file"]').click()}>Thay đổi hình ảnh</button>
                                     </div>
                                 </div>
                             </div>
 
                             <div className="col-span-2 text-right mt-6">
-                                <button type="submit" className="bg-slate-900 text-white px-12 py-5 rounded-2xl font-black text-lg hover:bg-blue-600 transition-all flex items-center gap-3 ml-auto shadow-2xl hover:-translate-y-1 active:translate-y-0">
+                                <button type="submit" className="bg-slate-900 text-white px-12 py-5 rounded-2xl font-black text-lg hover:bg-blue-600 transition-all flex items-center gap-3 ml-auto shadow-2xl">
                                     <Save size={20}/> LƯU DỮ LIỆU
                                 </button>
                             </div>
